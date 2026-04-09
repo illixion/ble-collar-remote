@@ -136,6 +136,11 @@ dist/
 release/
 out/
 
+# PlatformIO
+firmware/*/.pio/
+firmware/*/lib/
+firmware/*/.vscode/
+
 # Project-specific
 config.json
 kvStorage.json

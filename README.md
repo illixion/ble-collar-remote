@@ -102,6 +102,8 @@ npm run dist:win    # Build for Windows
 
 7. (optional) Add an nginx reverse proxy for easier access and HTTPS. This is **required** if you want to expose the server to the internet, and using authentication is strongly encouraged. For non-technical users, I recommend using Tailscale since it issues certificates automatically, run `tailscale serve --bg http://127.0.0.1:3000` to allow access within your Tailnet only or `tailscale funnel --bg http://127.0.0.1:3000` to allow public access with HTTPS.
 
+   > **ESP32 forwarder nodes require TLS 1.2.** If your reverse proxy only offers TLS 1.3, the ESP32 will fail to connect. Add `ssl_protocols TLSv1.2 TLSv1.3;` to your nginx `server` block to enable both.
+
 ## Finding Your Device
 
 The easiest way to find your device is to use the **BLE Scanner** page available at `http://localhost:3000/scan.html`. It allows you to scan for all nearby BLE devices and select the one you want to use, which will automatically update the configuration.
@@ -317,9 +319,9 @@ Browser clients ─── Socket.io ───> [Central Server (+ local BLE fall
                                       │
             ┌─────────────────────────┼─────────────────────────┐
             │                         │                         │
-    [Node.js Forwarder]     [Node.js Forwarder]       [Other Forwarder]
+    [Node.js Forwarder]     [ESP32 Forwarder]        [Node.js Forwarder]
          │                         │                         │
-       Noble                     Noble                  BLE Client
+       Noble                    NimBLE                     Noble
          │                         │                         │
                     [Collar] (one connection at a time)
 ```
@@ -336,6 +338,27 @@ When the active node loses its BLE connection:
 2. Each node scans for the collar for 10 seconds and reports discovered devices with RSSI
 3. The server picks the node with the **strongest RSSI** (closest to the device)
 4. That node is instructed to connect and becomes the new active node
+
+### ESP32 Forwarder Setup
+
+An ESP32 can run the forwarder natively, without Node.js. This is ideal for small, always-on relay nodes. The firmware lives in `firmware/esp32-forwarder/` and requires [PlatformIO](https://platformio.org/).
+
+1. Edit `firmware/esp32-forwarder/src/config.h` with your WiFi credentials, server URL, auth token, and device module.
+
+2. Build and flash:
+   ```bash
+   cd firmware/esp32-forwarder
+   pio run -t upload
+   ```
+
+3. Monitor serial output:
+   ```bash
+   pio device monitor
+   ```
+
+The ESP32 forwarder implements the same WebSocket JSON protocol as the Node.js forwarder and is fully compatible with the server's node pool (handoff, scan, RSSI election, etc.). The built-in status LED shows connection state: solid = fully connected, slow blink = server only, fast blink = WiFi only.
+
+**Adding new device modules**: Create a header in `firmware/esp32-forwarder/src/devices/` implementing the `DeviceModule` interface, include it in `main.cpp`, and add it to `getDeviceModule()`.
 
 ### Node.js Forwarder Setup
 
@@ -415,6 +438,16 @@ Windows support is provided via `@stoprocent/noble` using WinRT bindings. The El
 │   └── scanner.js                  # Device scanning functionality
 ├── devices/
 │   └── btt-xg.js                   # BEITUTU BTT-XG device module
+├── firmware/
+│   └── esp32-forwarder/            # ESP32 native forwarder (PlatformIO)
+│       └── src/
+│           ├── main.cpp            # Entry point, WiFi, state machine
+│           ├── config.h            # User configuration
+│           ├── ble_client.*        # NimBLE GATT client
+│           ├── ws_client.*         # WebSocket protocol client
+│           ├── device.h            # Device module interface
+│           └── devices/
+│               └── btt_xg.h        # BTT-XG device module (ESP32)
 ├── public/
 │   ├── index.html                  # Web interface (controller)
 │   └── scan.html                   # BLE scanner page
